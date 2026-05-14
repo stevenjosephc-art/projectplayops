@@ -421,17 +421,27 @@ function buildSymptomBars(symptoms) {
   if (!symptoms || symptoms.length === 0) {
     return '<div style="font-size:12px; color:var(--text-secondary); text-align:center; padding:12px;">No symptom data available.</div>';
   }
+
+  var header =
+    '<div style="display:flex; align-items:center; gap:10px; margin-bottom:12px; padding-bottom:8px; border-bottom:1px solid var(--border);">' +
+      '<div style="flex:1; font-size:11px; font-weight:700; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.5px;">Symptom</div>' +
+      '<div style="width:160px; font-size:11px; font-weight:700; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.5px; text-align:center;">Volume</div>' +
+      '<div style="width:24px; font-size:11px; font-weight:700; color:var(--text-secondary); text-transform:uppercase; letter-spacing:0.5px; text-align:right;">#</div>' +
+    '</div>';
+
   var max = symptoms[0].count;
-  return symptoms.map(function(s) {
+  var rows = symptoms.map(function(s) {
     var barW = max > 0 ? Math.round(s.count / max * 100) : 0;
     return '<div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">' +
       '<div style="flex:1; font-size:12px; color:var(--text-primary); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="' + escHtml(s.symptom) + '">' + escHtml(s.symptom) + '</div>' +
       '<div style="width:160px; height:18px; background:var(--surface-2); border-radius:3px; overflow:hidden; flex-shrink:0;">' +
-        '<div style="height:100%; width:' + barW + '%; background:#4285F4; border-radius:3px; transition:width 0.6s ease;"></div>' +
+        '<div style="height:100%; width:' + barW + '%; background:linear-gradient(90deg, #4285F4, #7c4dff); border-radius:3px; transition:width 0.6s ease;"></div>' +
       '</div>' +
       '<div style="width:24px; text-align:right; font-size:11px; font-weight:600; color:var(--text-secondary); flex-shrink:0;">' + s.count + '</div>' +
     '</div>';
   }).join('');
+
+  return header + rows;
 }
 
 function buildTeamSummaryCard(label, val, sub, color) {
@@ -585,9 +595,7 @@ function renderScorecardMarkdown(text) {
 // ── MICRO HELPERS ─────────────────────────────────────────────────────────
 function scFmtTime(s) {
   if (s === null || s === undefined) return '—';
-  var m = Math.floor(s / 60);
-  var sec = s % 60;
-  return String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+  return s + 's';
 }
 
 function scPtgColor(ptg) {

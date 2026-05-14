@@ -95,7 +95,7 @@ function clientGetAgentScorecard(ldap, monthLabel) {
 
       // Symptom tracking
       var symptom = String(row[COL.symptom] || '').trim();
-      if (symptom) {
+      if (symptom && symptom !== 'null' && symptom !== 'undefined') {
         symptoms[symptom] = (symptoms[symptom] || 0) + 1;
       }
 
@@ -180,11 +180,11 @@ function clientGetAgentScorecard(ldap, monthLabel) {
     var phoneAcwFinal  = phoneVolume > 0 ? Math.round(phoneAcw      / phoneVolume) : null;
 
     // SLA averages
-    var chatSlaFinal    = chatSlaCount    > 0 ? Math.round(chatSlaSum    / chatSlaCount)    : null;
-    var phoneSlaFinal   = phoneSlaCount   > 0 ? Math.round(phoneSlaSum   / phoneSlaCount)   : null;
-    var emailSlaFinal   = emailSlaCount   > 0 ? Math.round(emailSlaSum   / emailSlaCount)   : null;
-    var surveyFinal     = surveyOfferCount > 0 ? Math.round(surveyOfferSum / surveyOfferCount) : null;
-    var repeatFinal     = repeatContactCount > 0 ? parseFloat((repeatContactSum / repeatContactCount).toFixed(1)) : null;
+    var chatSlaFinal    = chatSlaCount    > 0 ? Math.round((chatSlaSum    / chatSlaCount) * 100)    : null;
+    var phoneSlaFinal   = phoneSlaCount   > 0 ? Math.round((phoneSlaSum   / phoneSlaCount) * 100)   : null;
+    var emailSlaFinal   = emailSlaCount   > 0 ? Math.round((emailSlaSum   / emailSlaCount) * 100)   : null;
+    var surveyFinal     = surveyOfferCount > 0 ? Math.round((surveyOfferSum / surveyOfferCount) * 100) : null;
+    var repeatFinal     = repeatContactCount > 0 ? parseFloat(((repeatContactSum / repeatContactCount) * 100).toFixed(1)) : null;
 
     // Top symptoms
     var topSymptoms = Object.keys(symptoms)
@@ -333,11 +333,11 @@ function clientGetTeamScorecard(monthLabel) {
         ? parseFloat((blendedTarget / blended * 100).toFixed(1))
         : null;
 
-      var chatSla   = a.chatSlaCount   > 0 ? Math.round(a.chatSlaSum   / a.chatSlaCount)   : null;
-      var phoneSla  = a.phoneSlaCount  > 0 ? Math.round(a.phoneSlaSum  / a.phoneSlaCount)  : null;
-      var emailSla  = a.emailSlaCount  > 0 ? Math.round(a.emailSlaSum  / a.emailSlaCount)  : null;
-      var surveyOff = a.surveyOfferCount > 0 ? Math.round(a.surveyOfferSum / a.surveyOfferCount) : null;
-      var repeatC   = a.repeatContactCount > 0 ? parseFloat((a.repeatContactSum / a.repeatContactCount).toFixed(1)) : null;
+      var chatSla   = a.chatSlaCount   > 0 ? Math.round((a.chatSlaSum   / a.chatSlaCount) * 100)   : null;
+      var phoneSla  = a.phoneSlaCount  > 0 ? Math.round((a.phoneSlaSum  / a.phoneSlaCount) * 100)  : null;
+      var emailSla  = a.emailSlaCount  > 0 ? Math.round((a.emailSlaSum  / a.emailSlaCount) * 100)  : null;
+      var surveyOff = a.surveyOfferCount > 0 ? Math.round((a.surveyOfferSum / a.surveyOfferCount) * 100) : null;
+      var repeatC   = a.repeatContactCount > 0 ? parseFloat(((a.repeatContactSum / a.repeatContactCount) * 100).toFixed(1)) : null;
 
       // Status: good if blended PTG >= 100
       var status = 'no_data';
@@ -455,9 +455,7 @@ function clientGetScorecardCoaching(ldap, monthLabel) {
 
     var secsToStr = function(s) {
       if (!s) return 'N/A';
-      var m = Math.floor(s / 60);
-      var sec = s % 60;
-      return m + ':' + String(sec).padStart(2, '0');
+      return s + 's';
     };
 
     var prompt;
@@ -536,9 +534,7 @@ function clientGetTeamScorecardCoaching(monthLabel) {
 
     var secsToStr = function(s) {
       if (!s) return 'N/A';
-      var m = Math.floor(s / 60);
-      var sec = s % 60;
-      return m + ':' + String(sec).padStart(2, '0');
+      return s + 's';
     };
 
     var agentSummary = (data.agents || []).map(function(a) {
