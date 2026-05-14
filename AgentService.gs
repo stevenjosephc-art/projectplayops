@@ -267,19 +267,52 @@ function getLeaderboard(requestingLdap, role) {
     return (b['MonthlyPoints'] || 0) - (a['MonthlyPoints'] || 0);
   });
 
-  // Load all sheets once if manager
+  // Load all sheets once if manager or supervisor
   var allCompletions = [], allKudos = [], allDemerits = [];
-  if (role === 'manager') {
+  var isMgmt = (role === 'manager' || role === 'supervisor');
+  if (isMgmt) {
     allCompletions = getSheetData('Completions');
     allKudos = getSheetData('Kudos');
     allDemerits = getSheetData('Demerits');
   }
 
-      // --- NEW: FETCH LIVE CSAT DATA FOR LEADERBOARD ---
+  // Optimize: Pre-group completions, kudos, and demerits by LDAP (O(M) complexity)
+  var completionsByLdap = {};
+  var kudosByLdap = {};
+  var demeritsByLdap = {};
+
+  if (isMgmt) {
+    allCompletions.forEach(function(c) {
+      var l = String(c['LDAP']).toLowerCase();
+      if (!completionsByLdap[l]) completionsByLdap[l] = [];
+      completionsByLdap[l].push(c);
+    });
+    allKudos.forEach(function(k) {
+      var l = String(k['LDAP']).toLowerCase();
+      if (k['Status'] === 'Approved') {
+        if (!kudosByLdap[l]) kudosByLdap[l] = [];
+        kudosByLdap[l].push(k);
+      }
+    });
+    allDemerits.forEach(function(d) {
+      var l = String(d['LDAP']).toLowerCase();
+      if (!demeritsByLdap[l]) demeritsByLdap[l] = [];
+      demeritsByLdap[l].push(d);
+    });
+  }
+
+  // --- NEW: FETCH LIVE CSAT DATA FOR LEADERBOARD ---
   var csatMonth = currentCsatMonth(); 
   var allCsatRows = readCsatDump();
   var curCsatRows = allCsatRows.filter(function(r) { return r.month === csatMonth; });
 
+  // Optimize: Pre-group CSAT rows by LDAP
+  var csatRowsByLdap = {};
+  curCsatRows.forEach(function(r) {
+    var l = String(r.ldap).toLowerCase();
+    if (!csatRowsByLdap[l]) csatRowsByLdap[l] = [];
+    csatRowsByLdap[l].push(r);
+  });
 
   // Pre-load agents to avoid individual findRow calls
   var allAgents = getSheetData('Agents');
@@ -303,11 +336,11 @@ function getLeaderboard(requestingLdap, role) {
       isMe: ldap === requestingLdap
     };
 
-    if (role === 'manager') {
-      var ldap = row['LDAP'];
-      var completions = allCompletions.filter(function(c) { return c['LDAP'] === ldap; });
-      var kudos = allKudos.filter(function(k) { return k['LDAP'] === ldap && k['Status'] === 'Approved'; });
-      var demerits = allDemerits.filter(function(d) { return d['LDAP'] === ldap; });
+    if (isMgmt) {
+      var lKey = String(ldap).toLowerCase();
+      var completions = completionsByLdap[lKey] || [];
+      var kudos = kudosByLdap[lKey] || [];
+      var demerits = demeritsByLdap[lKey] || [];
       var doneCompletions = completions.filter(function(c) { return c['CompletedAt']; });
       doneCompletions.sort(function(a, b) { return new Date(b['CompletedAt']) - new Date(a['CompletedAt']); });
 
@@ -318,13 +351,14 @@ function getLeaderboard(requestingLdap, role) {
     }
 
     // --- NEW: ATTACH CSAT AGGREGATION & TARGETS ---
-    var agentCsatRows = curCsatRows.filter(function(r) { return String(r.ldap).toLowerCase() === String(ldap).toLowerCase(); });
+    // Using O(1) map lookup instead of O(M) filter
+    var agentCsatRows = csatRowsByLdap[String(ldap).toLowerCase()] || [];
     var agentCsat = aggregateRows(agentCsatRows);
     
-    // Updated to match your exact aggregateRows variables!
-    var vChat = agentCsat.chatDen || 0;
-    var vPhone = agentCsat.phoneDen || 0;
-    var vEmail = agentCsat.emailDen || 0;
+    // Corrected property names from CSATServices.gs: aggregateRows returns chatVol, phoneVol, emailVol
+    var vChat = agentCsat.chatVol || 0;
+    var vPhone = agentCsat.phoneVol || 0;
+    var vEmail = agentCsat.emailVol || 0;
     var vTotal = vChat + vPhone + vEmail;
     
     // Targets switched to whole numbers (84, 86, 50) to match the raw data scale
