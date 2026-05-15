@@ -267,15 +267,41 @@ function getLeaderboard(requestingLdap, role) {
     return (b['MonthlyPoints'] || 0) - (a['MonthlyPoints'] || 0);
   });
 
-  // Load all sheets once if manager
+  // Load all sheets once if manager or supervisor
   var allCompletions = [], allKudos = [], allDemerits = [];
-  if (role === 'manager') {
+  var isMgmt = (role === 'manager' || role === 'supervisor');
+  if (isMgmt) {
     allCompletions = getSheetData('Completions');
     allKudos = getSheetData('Kudos');
     allDemerits = getSheetData('Demerits');
   }
 
-      // --- NEW: FETCH LIVE CSAT DATA FOR LEADERBOARD ---
+  // Optimize: Pre-group completions, kudos, and demerits by LDAP (O(M) complexity)
+  var completionsByLdap = {};
+  var kudosByLdap = {};
+  var demeritsByLdap = {};
+
+  if (isMgmt) {
+    allCompletions.forEach(function(c) {
+      var l = String(c['LDAP']).toLowerCase();
+      if (!completionsByLdap[l]) completionsByLdap[l] = [];
+      completionsByLdap[l].push(c);
+    });
+    allKudos.forEach(function(k) {
+      var l = String(k['LDAP']).toLowerCase();
+      if (k['Status'] === 'Approved') {
+        if (!kudosByLdap[l]) kudosByLdap[l] = [];
+        kudosByLdap[l].push(k);
+      }
+    });
+    allDemerits.forEach(function(d) {
+      var l = String(d['LDAP']).toLowerCase();
+      if (!demeritsByLdap[l]) demeritsByLdap[l] = [];
+      demeritsByLdap[l].push(d);
+    });
+  }
+
+  // --- NEW: FETCH LIVE CSAT DATA FOR LEADERBOARD ---
   var csatMonth = currentCsatMonth(); 
   var allCsatRows = readCsatDump();
   var curCsatRows = allCsatRows.filter(function(r) { return r.month === csatMonth; });
@@ -354,10 +380,10 @@ function getLeaderboard(requestingLdap, role) {
     var agentCsatRows = csatByLdap[lKey] || [];
     var agentCsat = aggregateRows(agentCsatRows);
     
-    // Updated to match your exact aggregateRows variables!
-    var vChat = agentCsat.chatDen || 0;
-    var vPhone = agentCsat.phoneDen || 0;
-    var vEmail = agentCsat.emailDen || 0;
+    // Corrected property names from CSATServices.gs: aggregateRows returns chatVol, phoneVol, emailVol
+    var vChat = agentCsat.chatVol || 0;
+    var vPhone = agentCsat.phoneVol || 0;
+    var vEmail = agentCsat.emailVol || 0;
     var vTotal = vChat + vPhone + vEmail;
     
     // Targets switched to whole numbers (84, 86, 50) to match the raw data scale
