@@ -280,6 +280,37 @@ function getLeaderboard(requestingLdap, role) {
   var allCsatRows = readCsatDump();
   var curCsatRows = allCsatRows.filter(function(r) { return r.month === csatMonth; });
 
+  // Bolt Optimization: Group data by LDAP once to avoid O(N*M) nested filters
+  var completionsByLdap = {};
+  var kudosByLdap = {};
+  var demeritsByLdap = {};
+  var csatByLdap = {};
+
+  if (role === 'manager') {
+    allCompletions.forEach(function(c) {
+      var l = String(c['LDAP']).toLowerCase();
+      if (!completionsByLdap[l]) completionsByLdap[l] = [];
+      completionsByLdap[l].push(c);
+    });
+    allKudos.forEach(function(k) {
+      if (k['Status'] === 'Approved') {
+        var l = String(k['LDAP']).toLowerCase();
+        if (!kudosByLdap[l]) kudosByLdap[l] = [];
+        kudosByLdap[l].push(k);
+      }
+    });
+    allDemerits.forEach(function(d) {
+      var l = String(d['LDAP']).toLowerCase();
+      if (!demeritsByLdap[l]) demeritsByLdap[l] = [];
+      demeritsByLdap[l].push(d);
+    });
+  }
+
+  curCsatRows.forEach(function(r) {
+    var l = String(r.ldap).toLowerCase();
+    if (!csatByLdap[l]) csatByLdap[l] = [];
+    csatByLdap[l].push(r);
+  });
 
   // Pre-load agents to avoid individual findRow calls
   var allAgents = getSheetData('Agents');
@@ -288,6 +319,7 @@ function getLeaderboard(requestingLdap, role) {
 
   var result = board.map(function(row, index) {
     var ldap = row['LDAP'];
+    var lKey = String(ldap).toLowerCase();
     var agent = agentsMap[ldap];
     var dName = (agent && agent.DisplayName) ? agent.DisplayName.trim() : ldap.toLowerCase();
 
@@ -304,11 +336,12 @@ function getLeaderboard(requestingLdap, role) {
     };
 
     if (role === 'manager') {
-      var ldap = row['LDAP'];
-      var completions = allCompletions.filter(function(c) { return c['LDAP'] === ldap; });
-      var kudos = allKudos.filter(function(k) { return k['LDAP'] === ldap && k['Status'] === 'Approved'; });
-      var demerits = allDemerits.filter(function(d) { return d['LDAP'] === ldap; });
+      var completions = completionsByLdap[lKey] || [];
+      var kudos = kudosByLdap[lKey] || [];
+      var demerits = demeritsByLdap[lKey] || [];
+
       var doneCompletions = completions.filter(function(c) { return c['CompletedAt']; });
+      // Sorting is still needed here but we're sorting a much smaller array
       doneCompletions.sort(function(a, b) { return new Date(b['CompletedAt']) - new Date(a['CompletedAt']); });
 
       entry.tasksCompleted = doneCompletions.length;
@@ -318,7 +351,7 @@ function getLeaderboard(requestingLdap, role) {
     }
 
     // --- NEW: ATTACH CSAT AGGREGATION & TARGETS ---
-    var agentCsatRows = curCsatRows.filter(function(r) { return String(r.ldap).toLowerCase() === String(ldap).toLowerCase(); });
+    var agentCsatRows = csatByLdap[lKey] || [];
     var agentCsat = aggregateRows(agentCsatRows);
     
     // Updated to match your exact aggregateRows variables!
