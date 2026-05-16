@@ -441,21 +441,48 @@ function getTeamCsatData(managerLdap, selectedMonth) {
   var cur = aggregateRows(curRows);
   var prv = aggregateRows(prvRows);
 
-  // Per-agent breakdown
+  // Bolt Optimization: Pre-group data by LDAP to avoid O(N*M) nested filters
+  var curByLdap = {};
+  var prvByLdap = {};
+  var allByLdap = {};
   var agentLdaps = [];
+
   curRows.forEach(function(r) {
-    if (agentLdaps.indexOf(r.ldap) === -1) agentLdaps.push(r.ldap);
+    var l = r.ldap;
+    if (!curByLdap[l]) {
+      curByLdap[l] = [];
+      agentLdaps.push(l);
+    }
+    curByLdap[l].push(r);
+  });
+
+  prvRows.forEach(function(r) {
+    var l = r.ldap;
+    if (!prvByLdap[l]) prvByLdap[l] = [];
+    prvByLdap[l].push(r);
+  });
+
+  // Only group rows for agents that are in the current team to keep hash map small
+  var teamLdapSet = {};
+  agentLdaps.forEach(function(l) { teamLdapSet[l] = true; });
+
+  allRows.forEach(function(r) {
+    var l = r.ldap;
+    if (teamLdapSet[l]) {
+      if (!allByLdap[l]) allByLdap[l] = [];
+      allByLdap[l].push(r);
+    }
   });
 
   var agents = agentLdaps.map(function(l) {
-    var lRows    = curRows.filter(function(r) { return r.ldap === l; });
+    var lRows    = curByLdap[l] || [];
     var lAgg     = aggregateRows(lRows);
-    var lPrvRows = prvRows.filter(function(r) { return r.ldap === l; });
+    var lPrvRows = prvByLdap[l] || [];
     var lPrv     = aggregateRows(lPrvRows);
 
     // Trend for this agent
     var monthMap = {};
-    allRows.filter(function(r) { return r.ldap === l; }).forEach(function(r) {
+    (allByLdap[l] || []).forEach(function(r) {
       if (!monthMap[r.month]) monthMap[r.month] = [];
       monthMap[r.month].push(r);
     });
@@ -481,7 +508,7 @@ function getTeamCsatData(managerLdap, selectedMonth) {
       delta:           csatDelta(lAgg.overall, lPrv.overall),
       trendData:       trendData,
       status:          csatStatus(lAgg.overall),
-      caseLog:         curRows.filter(function(r) { return r.ldap === l && r.satisfaction !== null; }).map(function(r) {
+      caseLog:         lRows.filter(function(r) { return r.satisfaction !== null; }).map(function(r) {
         return {
           caseId:       r.caseId,
           channel:      r.channel,
