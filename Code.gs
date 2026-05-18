@@ -565,6 +565,15 @@ function clientRunCsatAggregation() {
   }, this, 'clientRunCsatAggregation');
 }
 
+function clientRunScorecardAggregation() {
+  return executeWithErrorHandling(function() {
+    requireManager();
+    runScorecardAggregation();
+    auditLog('AHT_AGGREGATION_RUN', {}, getCurrentLdap());
+    return { success: true };
+  }, this, 'clientRunScorecardAggregation');
+}
+
 function clientEvaluateCsatPoints(offsetDays) {
   return executeWithErrorHandling(function() {
     requireSupervisor();
