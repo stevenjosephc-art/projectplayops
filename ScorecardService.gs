@@ -48,13 +48,84 @@ var COL = {
   supervisor:     22   // W
 };
 
+// ── CACHED DATA ACCESS ────────────────────────────────────────────────────
+
+/**
+ * Bolt Optimization: Reads AHTDump data with chunked CacheService storage
+ */
+function readAhtDump() {
+  var cacheKey = 'aht_raw_v1';
+  try {
+    var cache = CacheService.getScriptCache();
+    var chunkCount = cache.get(cacheKey + '_chunks');
+    if (chunkCount) {
+      var assembled = '';
+      for (var c = 0; c < parseInt(chunkCount, 10); c++) {
+        var chunk = cache.get(cacheKey + '_chunk_' + c);
+        if (!chunk) { assembled = null; break; }
+        assembled += chunk;
+      }
+      if (assembled) return JSON.parse(assembled);
+    }
+    var cachedStr = cache.get(cacheKey);
+    if (cachedStr) return JSON.parse(cachedStr);
+  } catch(e) {
+    Logger.log('[AHT] Cache read error: ' + e.message);
+  }
+
+  var ss = SpreadsheetApp.openById(PERF_SS_ID);
+  var sheet = ss.getSheetByName(AHT_SHEET_NAME);
+  if (!sheet) throw new Error('AHTDump sheet not found.');
+
+  var data = sheet.getDataRange().getValues();
+
+  try {
+    var cache = CacheService.getScriptCache();
+    var serialized = JSON.stringify(data);
+    if (serialized.length < 100000) {
+      // Clear old chunk data first
+      var oldChunks = cache.get(cacheKey + '_chunks');
+      if (oldChunks) {
+        for (var i = 0; i < parseInt(oldChunks, 10); i++) cache.remove(cacheKey + '_chunk_' + i);
+        cache.remove(cacheKey + '_chunks');
+      }
+      cache.put(cacheKey, serialized, 1800);
+    } else {
+      // Clear old single key cache
+      cache.remove(cacheKey);
+      var chunkSize = 90000;
+      var chunks = [];
+      for (var ci = 0; ci < serialized.length; ci += chunkSize) {
+        chunks.push(serialized.slice(ci, ci + chunkSize));
+      }
+      chunks.forEach(function(chunk, idx) {
+        cache.put(cacheKey + '_chunk_' + idx, chunk, 1800);
+      });
+      cache.put(cacheKey + '_chunks', String(chunks.length), 1800);
+    }
+  } catch(e) {
+    Logger.log('[AHT] Cache write error: ' + e.message);
+  }
+  return data;
+}
+
+function clearAhtCache() {
+  var cache = CacheService.getScriptCache();
+  var cacheKey = 'aht_raw_v1';
+  cache.remove(cacheKey);
+  var chunkCount = cache.get(cacheKey + '_chunks');
+  if (chunkCount) {
+    for (var i = 0; i < parseInt(chunkCount, 10); i++) {
+      cache.remove(cacheKey + '_chunk_' + i);
+    }
+    cache.remove(cacheKey + '_chunks');
+  }
+}
+
 // ── MAIN AGENT SCORECARD ──────────────────────────────────────────────────
 function clientGetAgentScorecard(ldap, monthLabel) {
   return executeWithErrorHandling(function() {
-    var sheet = SpreadsheetApp.openById(PERF_SS_ID).getSheetByName(AHT_SHEET_NAME);
-    if (!sheet) throw new Error('AHTDump sheet not found.');
-
-    var data = sheet.getDataRange().getValues();
+    var data = readAhtDump();
     var targetLdap = String(ldap || '').trim().toLowerCase();
     var targetMonth = String(monthLabel || '').trim();
 
@@ -252,11 +323,23 @@ function clientGetTeamScorecard(monthLabel) {
     requireSupervisor();
 
     var managedLdaps = getManagedLdaps(getCurrentLdap());
-    var sheet = SpreadsheetApp.openById(PERF_SS_ID).getSheetByName(AHT_SHEET_NAME);
-    if (!sheet) throw new Error('AHTDump sheet not found.');
-
-    var data = sheet.getDataRange().getValues();
+    var data = readAhtDump();
     var targetMonth = String(monthLabel || '').trim();
+
+    // Bolt Optimization: Pre-load agents and managed list into maps to avoid repeated searches
+    var allAgents = getSheetData('Agents');
+    var agentProfilesMap = {};
+    allAgents.forEach(function(ag) {
+      if (ag.LDAP) agentProfilesMap[String(ag.LDAP).toLowerCase()] = ag;
+    });
+
+    var managedLdapsSet = null;
+    if (managedLdaps) {
+      managedLdapsSet = {};
+      managedLdaps.forEach(function(l) {
+        if (l) managedLdapsSet[String(l).toLowerCase()] = true;
+      });
+    }
 
     // Aggregate per agent, then roll up
     var agentMap = {};
@@ -274,7 +357,7 @@ function clientGetTeamScorecard(monthLabel) {
       if (rowMonthStr !== targetMonth) continue;
 
       var rowLdap = String(row[COL.ldap] || '').trim().toLowerCase();
-      if (managedLdaps && managedLdaps.indexOf(rowLdap) === -1) continue;
+      if (managedLdapsSet && !managedLdapsSet[rowLdap]) continue;
 
       if (!agentMap[rowLdap]) {
         agentMap[rowLdap] = {
@@ -319,8 +402,9 @@ function clientGetTeamScorecard(monthLabel) {
     // Build per-agent summaries
     var agents = Object.keys(agentMap).map(function(ldap) {
       var a = agentMap[ldap];
-      var agentData = getAgentProfile(ldap);
-      var displayName = agentData ? (agentData.displayName || ldap) : ldap;
+      var agentData = agentProfilesMap[String(ldap).toLowerCase()];
+      // Corrected property naming (originally from getAgentProfile helper)
+      var displayName = (agentData && agentData.DisplayName) ? agentData.DisplayName.trim() : ldap.toLowerCase();
 
       var chatAht  = a.chatVol  > 0 ? Math.round(a.chatAhtS  / a.chatVol)  : null;
       var phoneAht = a.phoneVol > 0 ? Math.round(a.phoneAhtS / a.phoneVol) : null;
@@ -414,9 +498,7 @@ function clientGetTeamScorecard(monthLabel) {
 // ── AVAILABLE MONTHS ──────────────────────────────────────────────────────
 function clientGetAvailableAhtMonths() {
   try {
-    var sheet = SpreadsheetApp.openById(PERF_SS_ID).getSheetByName(AHT_SHEET_NAME);
-    if (!sheet) return [];
-    var data = sheet.getDataRange().getValues();
+    var data = readAhtDump();
     var seen = {}, months = [];
     for (var i = 1; i < data.length; i++) {
       var raw = data[i][COL.month];
