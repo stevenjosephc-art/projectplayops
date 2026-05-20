@@ -1029,6 +1029,10 @@ function bustServerCaches() {
     'team_analytics',
     'app_config'
   ]);
+  // Bolt Optimization: Also clear AHT cached data
+  if (typeof clearAhtCache === 'function') {
+    clearAhtCache();
+  }
   Logger.log('[Cache] All server caches busted at ' + new Date());
 }
 
