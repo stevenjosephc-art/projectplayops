@@ -51,10 +51,8 @@ var COL = {
 // ── MAIN AGENT SCORECARD ──────────────────────────────────────────────────
 function clientGetAgentScorecard(ldap, monthLabel) {
   return executeWithErrorHandling(function() {
-    var sheet = SpreadsheetApp.openById(PERF_SS_ID).getSheetByName(AHT_SHEET_NAME);
-    if (!sheet) throw new Error('AHTDump sheet not found.');
-
-    var data = sheet.getDataRange().getValues();
+    // Bolt Optimization: Using cached readAhtDump instead of direct spreadsheet access
+    var allData = readAhtDump();
     var targetLdap = String(ldap || '').trim().toLowerCase();
     var targetMonth = String(monthLabel || '').trim();
 
@@ -73,58 +71,45 @@ function clientGetAgentScorecard(ldap, monthLabel) {
     var symptoms = {};
     var rowCount = 0;
 
-    for (var i = 1; i < data.length; i++) {
-      var row = data[i];
+    for (var i = 0; i < allData.length; i++) {
+      var row = allData[i];
 
-      // Parse month
-      var rowMonthRaw = row[COL.month];
-      var rowMonthStr = '';
-      if (rowMonthRaw instanceof Date) {
-        rowMonthStr = rowMonthRaw.getFullYear() + '-' + String(rowMonthRaw.getMonth() + 1).padStart(2, '0');
-      } else {
-        rowMonthStr = String(rowMonthRaw || '').trim();
-      }
-
-      var rowLdap = String(row[COL.ldap] || '').trim().toLowerCase();
-      if (rowLdap !== targetLdap || rowMonthStr !== targetMonth) continue;
+      if (row.ldap !== targetLdap || row.month !== targetMonth) continue;
 
       rowCount++;
 
-      // Channel
-      var channel = String(row[COL.channel] || '').trim().toLowerCase();
-
       // Symptom tracking
-      var symptom = String(row[COL.symptom] || '').trim();
+      var symptom = row.symptom;
       if (symptom && symptom !== 'null' && symptom !== 'undefined') {
         symptoms[symptom] = (symptoms[symptom] || 0) + 1;
       }
 
       // Supervisor
-      if (!supervisor && row[COL.supervisor]) {
-        supervisor = String(row[COL.supervisor]).trim();
+      if (!supervisor && row.supervisor) {
+        supervisor = row.supervisor;
       }
 
-      // ── CHAT AHT (Column F) ──────────────────────────────────────────
-      var chatAhtVal = parseFloat(row[COL.chatAht]) || 0;
-      var chatVol    = parseInt(row[COL.totalChats]) || 0;
+      // ── CHAT AHT ──────────────────────────────────────────────────
+      var chatAhtVal = row.chatAht || 0;
+      var chatVol    = row.totalChats || 0;
       if (chatVol > 0 && chatAhtVal > 0) {
         chatAhtSeconds += chatAhtVal * chatVol;
         chatVolume += chatVol;
       }
 
-      // ── PHONE AHT (Column G) — only when channel is phone ────────────
-      var phoneAhtVal = parseFloat(row[COL.phoneAht]) || 0;
-      var phoneVol    = parseInt(row[COL.incomingPhone]) || 0;
+      // ── PHONE AHT ─────────────────────────────────────────────────
+      var phoneAhtVal = row.phoneAht || 0;
+      var phoneVol    = row.incomingPhone || 0;
       if (phoneVol > 0 && phoneAhtVal > 0) {
         phoneAhtSeconds += phoneAhtVal * phoneVol;
         phoneVolume += phoneVol;
       }
 
       // Phone decomposition
-      var pTalk = parseFloat(row[COL.phoneTalkTime]) || 0;
-      var pWait = parseFloat(row[COL.phoneWaitTime]) || 0;
-      var pHold = parseFloat(row[COL.phoneHoldTime]) || 0;
-      var pAcw  = parseFloat(row[COL.phoneAcw]) || 0;
+      var pTalk = row.phoneTalkTime || 0;
+      var pWait = row.phoneWaitTime || 0;
+      var pHold = row.phoneHoldTime || 0;
+      var pAcw  = row.phoneAcw || 0;
       if (phoneVol > 0) {
         phoneTalkTime += pTalk * phoneVol;
         phoneWaitTime += pWait * phoneVol;
@@ -133,26 +118,26 @@ function clientGetAgentScorecard(ldap, monthLabel) {
       }
 
       // Volume
-      netCasesClosed += parseInt(row[COL.netCasesClosed]) || 0;
-      incomingPhone  += parseInt(row[COL.incomingPhone])  || 0;
-      incomingEmail  += parseInt(row[COL.incomingEmail])  || 0;
-      totalChats     += parseInt(row[COL.totalChats])     || 0;
+      netCasesClosed += row.netCasesClosed || 0;
+      incomingPhone  += row.incomingPhone  || 0;
+      incomingEmail  += row.incomingEmail  || 0;
+      totalChats     += row.totalChats     || 0;
 
       // SLA
-      var cSla = parseFloat(row[COL.chatSla]);
-      if (!isNaN(cSla) && cSla > 0) { chatSlaSum += cSla; chatSlaCount++; }
+      var cSla = row.chatSla;
+      if (cSla !== null && cSla > 0) { chatSlaSum += cSla; chatSlaCount++; }
 
-      var pSla = parseFloat(row[COL.phoneSla]);
-      if (!isNaN(pSla) && pSla > 0) { phoneSlaSum += pSla; phoneSlaCount++; }
+      var pSla = row.phoneSla;
+      if (pSla !== null && pSla > 0) { phoneSlaSum += pSla; phoneSlaCount++; }
 
-      var eSla = parseFloat(row[COL.emailSla]);
-      if (!isNaN(eSla) && eSla > 0) { emailSlaSum += eSla; emailSlaCount++; }
+      var eSla = row.emailSla;
+      if (eSla !== null && eSla > 0) { emailSlaSum += eSla; emailSlaCount++; }
 
-      var sor = parseFloat(row[COL.surveyOfferRate]);
-      if (!isNaN(sor) && sor > 0) { surveyOfferSum += sor; surveyOfferCount++; }
+      var sor = row.surveyOfferRate;
+      if (sor !== null && sor > 0) { surveyOfferSum += sor; surveyOfferCount++; }
 
-      var rc = parseFloat(row[COL.repeatContact]);
-      if (!isNaN(rc)) { repeatContactSum += rc; repeatContactCount++; }
+      var rc = row.repeatContact;
+      if (rc !== null) { repeatContactSum += rc; repeatContactCount++; }
     }
 
     if (rowCount === 0) {
@@ -252,28 +237,19 @@ function clientGetTeamScorecard(monthLabel) {
     requireSupervisor();
 
     var managedLdaps = getManagedLdaps(getCurrentLdap());
-    var sheet = SpreadsheetApp.openById(PERF_SS_ID).getSheetByName(AHT_SHEET_NAME);
-    if (!sheet) throw new Error('AHTDump sheet not found.');
-
-    var data = sheet.getDataRange().getValues();
+    // Bolt Optimization: Using cached readAhtDump
+    var allData = readAhtDump();
     var targetMonth = String(monthLabel || '').trim();
 
     // Aggregate per agent, then roll up
     var agentMap = {};
 
-    for (var i = 1; i < data.length; i++) {
-      var row = data[i];
+    for (var i = 0; i < allData.length; i++) {
+      var row = allData[i];
 
-      var rowMonthRaw = row[COL.month];
-      var rowMonthStr = '';
-      if (rowMonthRaw instanceof Date) {
-        rowMonthStr = rowMonthRaw.getFullYear() + '-' + String(rowMonthRaw.getMonth() + 1).padStart(2, '0');
-      } else {
-        rowMonthStr = String(rowMonthRaw || '').trim();
-      }
-      if (rowMonthStr !== targetMonth) continue;
+      if (row.month !== targetMonth) continue;
 
-      var rowLdap = String(row[COL.ldap] || '').trim().toLowerCase();
+      var rowLdap = row.ldap;
       if (managedLdaps && managedLdaps.indexOf(rowLdap) === -1) continue;
 
       if (!agentMap[rowLdap]) {
@@ -292,28 +268,28 @@ function clientGetTeamScorecard(monthLabel) {
       }
       var a = agentMap[rowLdap];
 
-      if (!a.supervisor && row[COL.supervisor]) a.supervisor = String(row[COL.supervisor]).trim();
+      if (!a.supervisor && row.supervisor) a.supervisor = row.supervisor;
 
-      var chatAhtVal = parseFloat(row[COL.chatAht]) || 0;
-      var chatVol    = parseInt(row[COL.totalChats]) || 0;
+      var chatAhtVal = row.chatAht || 0;
+      var chatVol    = row.totalChats || 0;
       if (chatVol > 0 && chatAhtVal > 0) { a.chatAhtS += chatAhtVal * chatVol; a.chatVol += chatVol; }
 
-      var phoneAhtVal = parseFloat(row[COL.phoneAht]) || 0;
-      var phoneVol    = parseInt(row[COL.incomingPhone]) || 0;
+      var phoneAhtVal = row.phoneAht || 0;
+      var phoneVol    = row.incomingPhone || 0;
       if (phoneVol > 0 && phoneAhtVal > 0) { a.phoneAhtS += phoneAhtVal * phoneVol; a.phoneVol += phoneVol; }
 
-      a.netCasesClosed += parseInt(row[COL.netCasesClosed]) || 0;
+      a.netCasesClosed += row.netCasesClosed || 0;
 
-      var cSla = parseFloat(row[COL.chatSla]);
-      if (!isNaN(cSla) && cSla > 0) { a.chatSlaSum += cSla; a.chatSlaCount++; }
-      var pSla = parseFloat(row[COL.phoneSla]);
-      if (!isNaN(pSla) && pSla > 0) { a.phoneSlaSum += pSla; a.phoneSlaCount++; }
-      var eSla = parseFloat(row[COL.emailSla]);
-      if (!isNaN(eSla) && eSla > 0) { a.emailSlaSum += eSla; a.emailSlaCount++; }
-      var sor = parseFloat(row[COL.surveyOfferRate]);
-      if (!isNaN(sor) && sor > 0) { a.surveyOfferSum += sor; a.surveyOfferCount++; }
-      var rc = parseFloat(row[COL.repeatContact]);
-      if (!isNaN(rc)) { a.repeatContactSum += rc; a.repeatContactCount++; }
+      var cSla = row.chatSla;
+      if (cSla !== null && cSla > 0) { a.chatSlaSum += cSla; a.chatSlaCount++; }
+      var pSla = row.phoneSla;
+      if (pSla !== null && pSla > 0) { a.phoneSlaSum += pSla; a.phoneSlaCount++; }
+      var eSla = row.emailSla;
+      if (eSla !== null && eSla > 0) { a.emailSlaSum += eSla; a.emailSlaCount++; }
+      var sor = row.surveyOfferRate;
+      if (sor !== null && sor > 0) { a.surveyOfferSum += sor; a.surveyOfferCount++; }
+      var rc = row.repeatContact;
+      if (rc !== null) { a.repeatContactSum += rc; a.repeatContactCount++; }
     }
 
     // Build per-agent summaries
@@ -414,18 +390,11 @@ function clientGetTeamScorecard(monthLabel) {
 // ── AVAILABLE MONTHS ──────────────────────────────────────────────────────
 function clientGetAvailableAhtMonths() {
   try {
-    var sheet = SpreadsheetApp.openById(PERF_SS_ID).getSheetByName(AHT_SHEET_NAME);
-    if (!sheet) return [];
-    var data = sheet.getDataRange().getValues();
+    // Bolt Optimization: Using cached readAhtDump
+    var allData = readAhtDump();
     var seen = {}, months = [];
-    for (var i = 1; i < data.length; i++) {
-      var raw = data[i][COL.month];
-      var monthStr = '';
-      if (raw instanceof Date) {
-        monthStr = raw.getFullYear() + '-' + String(raw.getMonth() + 1).padStart(2, '0');
-      } else {
-        monthStr = String(raw || '').trim();
-      }
+    for (var i = 0; i < allData.length; i++) {
+      var monthStr = allData[i].month;
       if (monthStr && !seen[monthStr]) {
         seen[monthStr] = true;
         months.push(monthStr);
@@ -571,4 +540,137 @@ function clientGetTeamScorecardCoaching(monthLabel) {
       return { success: false, error: e.message };
     }
   }, this, 'clientGetTeamScorecardCoaching');
+}
+
+// ── CACHE MANAGEMENT ──────────────────────────────────────────────────────
+
+/**
+ * Bolt Optimization: Centralized data fetch with chunked caching for AHT data.
+ * Reduces spreadsheet API calls and improves response time for scorecard views.
+ */
+function readAhtDump() {
+  var cacheKey = 'aht_raw_v1';
+
+  try {
+    var cache = CacheService.getScriptCache();
+
+    // Check for chunked cache first
+    var chunkCount = cache.get(cacheKey + '_chunks');
+    if (chunkCount) {
+      var assembled = '';
+      for (var c = 0; c < parseInt(chunkCount, 10); c++) {
+        var chunk = cache.get(cacheKey + '_chunk_' + c);
+        if (!chunk) { assembled = null; break; }
+        assembled += chunk;
+      }
+      if (assembled) return JSON.parse(assembled);
+    }
+
+    // Check single-key cache
+    var cachedStr = cache.get(cacheKey);
+    if (cachedStr) return JSON.parse(cachedStr);
+  } catch(e) {
+    Logger.log('[AHT] Cache read error: ' + e.message);
+  }
+
+  // Open source spreadsheet
+  var ext  = SpreadsheetApp.openById(PERF_SS_ID);
+  var dump = ext.getSheetByName(AHT_SHEET_NAME);
+  if (!dump) throw new Error('AHTDump sheet not found in source spreadsheet.');
+
+  var raw = dump.getDataRange().getValues();
+  if (raw.length < 2) return [];
+
+  var rows = [];
+
+  for (var i = 1; i < raw.length; i++) {
+    var row = raw[i];
+
+    // Parse month
+    var rawMonth = row[COL.month];
+    var month = '';
+    if (rawMonth instanceof Date) {
+      month = rawMonth.getFullYear() + '-' + String(rawMonth.getMonth() + 1).padStart(2, '0');
+    } else {
+      month = String(rawMonth || '').trim();
+    }
+    if (!month) continue;
+
+    var sFloat = function(val) {
+      if (val === null || val === '' || val === undefined) return null;
+      var n = parseFloat(val);
+      return isNaN(n) ? null : n;
+    };
+    var sInt = function(val) {
+      if (val === null || val === '' || val === undefined) return 0;
+      var n = parseInt(val, 10);
+      return isNaN(n) ? 0 : n;
+    };
+
+    rows.push({
+      month:           month,
+      ldap:            String(row[COL.ldap] || '').trim().toLowerCase(),
+      channel:         String(row[COL.channel] || '').trim(),
+      symptom:         String(row[COL.symptom] || '').trim(),
+      chatAht:         sFloat(row[COL.chatAht]),
+      phoneAht:        sFloat(row[COL.phoneAht]),
+      phoneTalkTime:   sFloat(row[COL.phoneTalkTime]),
+      phoneWaitTime:   sFloat(row[COL.phoneWaitTime]),
+      phoneHoldTime:   sFloat(row[COL.phoneHoldTime]),
+      phoneAcw:        sFloat(row[COL.phoneAcw]),
+      netCasesClosed:  sInt(row[COL.netCasesClosed]),
+      incomingPhone:   sInt(row[COL.incomingPhone]),
+      incomingEmail:   sInt(row[COL.incomingEmail]),
+      totalChats:      sInt(row[COL.totalChats]),
+      surveyOfferRate: sFloat(row[COL.surveyOfferRate]),
+      chatSla:         sFloat(row[COL.chatSla]),
+      phoneSla:        sFloat(row[COL.phoneSla]),
+      emailSla:        sFloat(row[COL.emailSla]),
+      repeatContact:   sFloat(row[COL.repeatContact]),
+      supervisor:      String(row[COL.supervisor] || '').trim()
+    });
+  }
+
+  // Cache the result
+  try {
+    var cache      = CacheService.getScriptCache();
+    var serialized = JSON.stringify(rows);
+    var ttl        = 1800; // 30 min
+
+    if (serialized.length < 100000) {
+      // Bolt Optimization: Explicitly clear chunks metadata if storing as single key
+      // to prevent serving stale chunked data if size shrank.
+      cache.remove(cacheKey + '_chunks');
+      cache.put(cacheKey, serialized, ttl);
+    } else {
+      var chunkSize = 90000;
+      var chunks    = [];
+      for (var ci = 0; ci < serialized.length; ci += chunkSize) {
+        chunks.push(serialized.slice(ci, ci + chunkSize));
+      }
+      // Bolt Optimization: Also clear the single-key cache if we're moving to chunks
+      cache.remove(cacheKey);
+      chunks.forEach(function(chunk, idx) {
+        cache.put(cacheKey + '_chunk_' + idx, chunk, ttl);
+      });
+      cache.put(cacheKey + '_chunks', String(chunks.length), ttl);
+    }
+  } catch(e) {
+    Logger.log('[AHT] Cache write error: ' + e.message);
+  }
+
+  return rows;
+}
+
+function clearAhtCache() {
+  var cache    = CacheService.getScriptCache();
+  var cacheKey = 'aht_raw_v1';
+  cache.remove(cacheKey);
+  var chunkCount = cache.get(cacheKey + '_chunks');
+  if (chunkCount) {
+    for (var i = 0; i < parseInt(chunkCount, 10); i++) {
+      cache.remove(cacheKey + '_chunk_' + i);
+    }
+    cache.remove(cacheKey + '_chunks');
+  }
 }
