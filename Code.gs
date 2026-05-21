@@ -600,15 +600,6 @@ function clientUnlockCsatEval() {
 }
 
 // ============================================================
-// MOMA PHOTO URL
-// ============================================================
-
-function getMomaPhotoUrl(ldap) {
-  // Standard Google internal Moma photo URL pattern
-  return 'https://moma.corp.google.com/person/' + ldap + '/photo';
-}
-
-// ============================================================
 // AUTOMATED TRIGGERS (set these up in Apps Script trigger menu)
 // ============================================================
 
@@ -1020,15 +1011,32 @@ function clientGetScheduleMonths() {
 
 function bustServerCaches() {
   var cache = CacheService.getScriptCache();
+
+  // Single-key caches
   cache.removeAll([
     'shifts_display_v1',
     'breaks_display_v1',
-    'csat_raw_dump',
     'leaderboard_agent',
     'leaderboard_manager',
     'team_analytics',
     'app_config'
   ]);
+
+  // Bolt Optimization: Correctly clear chunked caches for CSAT and AHT
+  var chunkedResources = ['csat_raw_v3', 'aht_raw_v1'];
+  chunkedResources.forEach(function(baseKey) {
+    var chunkCount = cache.get(baseKey + '_chunks');
+    if (chunkCount) {
+      var keysToRemove = [baseKey, baseKey + '_chunks'];
+      for (var i = 0; i < parseInt(chunkCount, 10); i++) {
+        keysToRemove.push(baseKey + '_chunk_' + i);
+      }
+      cache.removeAll(keysToRemove);
+    } else {
+      cache.remove(baseKey);
+    }
+  });
+
   Logger.log('[Cache] All server caches busted at ' + new Date());
 }
 

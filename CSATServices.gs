@@ -28,22 +28,6 @@ function getPrevCsatMonth(monthStr) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
 }
 
-function parseRowMonth(rawMonth) {
-  if (!rawMonth) return '';
-  if (rawMonth instanceof Date) {
-    return rawMonth.getFullYear() + '-' + String(rawMonth.getMonth() + 1).padStart(2, '00').slice(-2);
-  }
-  // Handle "2026-04" or "2026-04-26" formats
-  var s = String(rawMonth).trim();
-  var iso = s.match(/^(\d{4})-(\d{2})/);
-  if (iso) return iso[1] + '-' + iso[2];
-  var d = new Date(s);
-  if (!isNaN(d.getTime())) {
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
-  }
-  return s;
-}
-
 function csatStatus(pct) {
   if (pct === null || pct === undefined || isNaN(pct)) return 'no_data';
   if (pct >= 85) return 'on_target';
@@ -56,12 +40,6 @@ function csatDelta(current, prev) {
       current === undefined || prev === undefined ||
       isNaN(current) || isNaN(prev)) return null;
   return Math.round((current - prev) * 10) / 10;
-}
-
-function safeFloat(val) {
-  if (val === null || val === '' || val === 'null' || val === undefined) return null;
-  var n = parseFloat(val);
-  return isNaN(n) ? null : n;
 }
 
 // ── READ RAW DATA FROM SOURCE ─────────────────────────────────────────────
