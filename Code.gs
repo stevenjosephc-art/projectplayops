@@ -1029,6 +1029,11 @@ function bustServerCaches() {
     'team_analytics',
     'app_config'
   ]);
+
+  // Bolt Optimization: Centralized cache invalidation for AHT and CSAT chunked data
+  clearAhtCache();
+  clearCsatCache();
+
   Logger.log('[Cache] All server caches busted at ' + new Date());
 }
 
