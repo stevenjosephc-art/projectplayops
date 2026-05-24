@@ -343,20 +343,31 @@ function getMyCsatData(ldap, selectedMonth) {
   var teamAgg  = aggregateRows(teamRows);
 
   // Rank within team
-  var agentLdaps = [];
+  // Bolt Optimization: Pre-group teamRows by LDAP to avoid O(N*M) nested filter
+  var teamRowsByLdap = {};
   teamRows.forEach(function(r) {
-    if (agentLdaps.indexOf(r.ldap) === -1) agentLdaps.push(r.ldap);
+    if (!teamRowsByLdap[r.ldap]) teamRowsByLdap[r.ldap] = [];
+    teamRowsByLdap[r.ldap].push(r);
   });
+
+  var agentLdaps = Object.keys(teamRowsByLdap);
   var ranked = agentLdaps.map(function(l) {
-    var lRows = teamRows.filter(function(r) { return r.ldap === l; });
+    var lRows = teamRowsByLdap[l];
     return { ldap: l, pct: aggregateRows(lRows).overall };
   }).filter(function(x) { return x.pct !== null; })
     .sort(function(a, b) { return b.pct - a.pct; });
   var myRank = ranked.findIndex(function(x) { return x.ldap === ldap; }) + 1 || null;
 
   // Month trend (all months this year for this agent)
+  // Bolt Optimization: Pre-group allRows by LDAP to avoid O(N*M) nested filter in trend calculation
+  var rowsByLdap = {};
+  allRows.forEach(function(r) {
+    if (!rowsByLdap[r.ldap]) rowsByLdap[r.ldap] = [];
+    rowsByLdap[r.ldap].push(r);
+  });
+
   var monthMap = {};
-  allRows.filter(function(r) { return r.ldap === ldap; }).forEach(function(r) {
+  (rowsByLdap[ldap] || []).forEach(function(r) {
     if (!monthMap[r.month]) monthMap[r.month] = [];
     monthMap[r.month].push(r);
   });
@@ -442,20 +453,36 @@ function getTeamCsatData(managerLdap, selectedMonth) {
   var prv = aggregateRows(prvRows);
 
   // Per-agent breakdown
-  var agentLdaps = [];
+  // Bolt Optimization: Pre-group allRows, curRows, and prvRows by LDAP to eliminate O(N*M) nested filters
+  var curRowsByLdap = {};
   curRows.forEach(function(r) {
-    if (agentLdaps.indexOf(r.ldap) === -1) agentLdaps.push(r.ldap);
+    if (!curRowsByLdap[r.ldap]) curRowsByLdap[r.ldap] = [];
+    curRowsByLdap[r.ldap].push(r);
   });
 
+  var prvRowsByLdap = {};
+  prvRows.forEach(function(r) {
+    if (!prvRowsByLdap[r.ldap]) prvRowsByLdap[r.ldap] = [];
+    prvRowsByLdap[r.ldap].push(r);
+  });
+
+  var allRowsByLdap = {};
+  allRows.forEach(function(r) {
+    if (!allRowsByLdap[r.ldap]) allRowsByLdap[r.ldap] = [];
+    allRowsByLdap[r.ldap].push(r);
+  });
+
+  var agentLdaps = Object.keys(curRowsByLdap);
+
   var agents = agentLdaps.map(function(l) {
-    var lRows    = curRows.filter(function(r) { return r.ldap === l; });
+    var lRows    = curRowsByLdap[l] || [];
     var lAgg     = aggregateRows(lRows);
-    var lPrvRows = prvRows.filter(function(r) { return r.ldap === l; });
+    var lPrvRows = prvRowsByLdap[l] || [];
     var lPrv     = aggregateRows(lPrvRows);
 
     // Trend for this agent
     var monthMap = {};
-    allRows.filter(function(r) { return r.ldap === l; }).forEach(function(r) {
+    (allRowsByLdap[l] || []).forEach(function(r) {
       if (!monthMap[r.month]) monthMap[r.month] = [];
       monthMap[r.month].push(r);
     });
@@ -481,7 +508,7 @@ function getTeamCsatData(managerLdap, selectedMonth) {
       delta:           csatDelta(lAgg.overall, lPrv.overall),
       trendData:       trendData,
       status:          csatStatus(lAgg.overall),
-      caseLog:         curRows.filter(function(r) { return r.ldap === l && r.satisfaction !== null; }).map(function(r) {
+      caseLog:         lRows.filter(function(r) { return r.satisfaction !== null; }).map(function(r) {
         return {
           caseId:       r.caseId,
           channel:      r.channel,
@@ -534,14 +561,24 @@ function getAllTeamsCsatData(selectedMonth) {
   var curRows = allRows.filter(function(r) { return r.month === curMonth; });
   var prvRows = allRows.filter(function(r) { return r.month === prvMonth; });
 
-  var tcLdaps = [];
+  // Bolt Optimization: Pre-group curRows and prvRows by TC LDAP to avoid O(N*M) nested filter
+  var curRowsByTc = {};
   curRows.forEach(function(r) {
-    if (tcLdaps.indexOf(r.tcLdap) === -1) tcLdaps.push(r.tcLdap);
+    if (!curRowsByTc[r.tcLdap]) curRowsByTc[r.tcLdap] = [];
+    curRowsByTc[r.tcLdap].push(r);
   });
 
-  var teams = tcLdaps.filter(function(tc) { return tc; }).map(function(tc) {
-    var tCur = curRows.filter(function(r) { return r.tcLdap === tc; });
-    var tPrv = prvRows.filter(function(r) { return r.tcLdap === tc; });
+  var prvRowsByTc = {};
+  prvRows.forEach(function(r) {
+    if (!prvRowsByTc[r.tcLdap]) prvRowsByTc[r.tcLdap] = [];
+    prvRowsByTc[r.tcLdap].push(r);
+  });
+
+  var tcLdaps = Object.keys(curRowsByTc).filter(Boolean);
+
+  var teams = tcLdaps.map(function(tc) {
+    var tCur = curRowsByTc[tc] || [];
+    var tPrv = prvRowsByTc[tc] || [];
     var tAgg = aggregateRows(tCur);
     var pAgg = aggregateRows(tPrv);
 

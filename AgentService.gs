@@ -276,43 +276,18 @@ function getLeaderboard(requestingLdap, role) {
     allDemerits = getSheetData('Demerits');
   }
 
-  // Optimize: Pre-group completions, kudos, and demerits by LDAP (O(M) complexity)
-  var completionsByLdap = {};
-  var kudosByLdap = {};
-  var demeritsByLdap = {};
-
-  if (isMgmt) {
-    allCompletions.forEach(function(c) {
-      var l = String(c['LDAP']).toLowerCase();
-      if (!completionsByLdap[l]) completionsByLdap[l] = [];
-      completionsByLdap[l].push(c);
-    });
-    allKudos.forEach(function(k) {
-      var l = String(k['LDAP']).toLowerCase();
-      if (k['Status'] === 'Approved') {
-        if (!kudosByLdap[l]) kudosByLdap[l] = [];
-        kudosByLdap[l].push(k);
-      }
-    });
-    allDemerits.forEach(function(d) {
-      var l = String(d['LDAP']).toLowerCase();
-      if (!demeritsByLdap[l]) demeritsByLdap[l] = [];
-      demeritsByLdap[l].push(d);
-    });
-  }
-
   // --- NEW: FETCH LIVE CSAT DATA FOR LEADERBOARD ---
   var csatMonth = currentCsatMonth(); 
   var allCsatRows = readCsatDump();
   var curCsatRows = allCsatRows.filter(function(r) { return r.month === csatMonth; });
 
-  // Bolt Optimization: Group data by LDAP once to avoid O(N*M) nested filters
+  // Bolt Optimization: Group data by LDAP once to avoid O(N*M) nested filters (Complexity: O(N+M))
   var completionsByLdap = {};
   var kudosByLdap = {};
   var demeritsByLdap = {};
   var csatByLdap = {};
 
-  if (role === 'manager') {
+  if (isMgmt) {
     allCompletions.forEach(function(c) {
       var l = String(c['LDAP']).toLowerCase();
       if (!completionsByLdap[l]) completionsByLdap[l] = [];
@@ -361,7 +336,7 @@ function getLeaderboard(requestingLdap, role) {
       isMe: ldap === requestingLdap
     };
 
-    if (role === 'manager') {
+    if (isMgmt) {
       var completions = completionsByLdap[lKey] || [];
       var kudos = kudosByLdap[lKey] || [];
       var demerits = demeritsByLdap[lKey] || [];
